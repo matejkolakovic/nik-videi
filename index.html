@@ -104,6 +104,9 @@
         opacity: 0; transition: opacity .3s ease;
       }
       .stage .tap-flash.show { opacity: 1; transition: none; }
+      .stage .yt-holder { position: absolute; inset: 0; background: #000; }
+      .stage .yt-holder iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block; background: #000; }
+      .icon-btn.sound-toggle[aria-pressed="true"] { background: #fff; color: #101116; border-color: #fff; }
 
       /* ---------- Podatki pod videom ---------- */
       .slide-info {
@@ -197,6 +200,7 @@
       @media (max-width: 560px) {
         .tb-title { font-size: 15.5px; }
         .dl-label { display: none; }
+        .snd-label { display: none; }
         .icon-btn { padding: 8px 11px; }
       }
     </style>
@@ -207,6 +211,7 @@
         <span class="tb-title">Videi za Nika <span class="play">▶</span></span>
         <span class="counter" id="counter"></span>
         <span class="tb-spacer"></span>
+        <button class="icon-btn sound-toggle" id="soundToggle" type="button" aria-pressed="true" aria-label="Zvok za vse videe: vklopljen">🔊 <span class="snd-label">Zvok vklopljen</span></button>
         <button class="icon-btn" id="dlAll" type="button">⬇ <span class="dl-label">Vse embed kode</span></button>
       </div>
       <div class="tb-controls" role="group" aria-label="Filtri in iskanje">
@@ -285,10 +290,79 @@
          nadaljuje znotraj strani. Povezave znotraj predvajalnika (naslov videa,
          logotip YouTube) tako niso dosegljive; odhod na YouTube ostane le prek
          ločenega gumba »Glej na YouTubu«. */
-      function ytCommand(frame, func) {
+      function ytCommand(frame, func, args) {
         if (frame && frame.contentWindow) {
-          frame.contentWindow.postMessage(JSON.stringify({ event: "command", func: func, args: [] }), "https://www.youtube.com");
+          frame.contentWindow.postMessage(JSON.stringify({ event: "command", func: func, args: args || [] }), "https://www.youtube.com");
         }
+      }
+
+      /* ---------- Globalno stanje zvoka ----------
+         En sam vir resnice za celoten feed: soundOn (privzeto VKLOPLJEN) in
+         userInteracted (ali je uporabnik že tapnil/kliknil stran). Brskalniki
+         prepovedujejo samodejno predvajanje z zvokom, zato se videi do prve
+         interakcije nalagajo utišani (mute=1), ob prvi interakciji pa se
+         zvok samodejno vklopi prek YouTube IFrame API (unMute + setVolume)
+         in velja za vse videe, dokler ga uporabnik ne izklopi z generalnim
+         gumbom na vrhu strani ali gumbom na videu (oba spreminjata isto
+         globalno stanje). */
+      var soundOn = true;
+      var userInteracted = false;
+      var firstTapAt = 0;
+      var firstTapWasUnmute = false;
+      function effectiveMuted() { return !(soundOn && userInteracted); }
+
+      var ytApiReady = false;
+      var ytApiQueue = [];
+      window.onYouTubeIframeAPIReady = function () {
+        ytApiReady = true;
+        var q = ytApiQueue.splice(0, ytApiQueue.length);
+        q.forEach(function (fn) { fn(); });
+      };
+      (function loadYtApi() {
+        var s = document.createElement("script");
+        s.src = "https://www.youtube.com/iframe_api";
+        s.async = true;
+        document.head.appendChild(s);
+      })();
+      function whenYtReady(fn) {
+        if (ytApiReady && window.YT && YT.Player) fn();
+        else ytApiQueue.push(fn);
+      }
+
+      function applySoundToPlayer(player) {
+        if (!player) return;
+        try {
+          if (soundOn && userInteracted) { player.unMute(); player.setVolume(100); }
+          else { player.mute(); }
+        } catch (e) {}
+      }
+      function applySoundToSlide(slide) {
+        if (slide._ytPlayer) { applySoundToPlayer(slide._ytPlayer); return; }
+        var fr = slide.querySelector(".stage iframe.yt-fallback");
+        if (fr) {
+          if (soundOn && userInteracted) { ytCommand(fr, "unMute"); ytCommand(fr, "setVolume", [100]); }
+          else ytCommand(fr, "mute");
+        }
+      }
+      function applySoundToAll() {
+        feedEl.querySelectorAll(".slide[data-idx]").forEach(applySoundToSlide);
+      }
+      function updateSoundUI() {
+        var g = document.getElementById("soundToggle");
+        if (g) {
+          g.setAttribute("aria-pressed", soundOn ? "true" : "false");
+          g.setAttribute("aria-label", "Zvok za vse videe: " + (soundOn ? "vklopljen" : "izklopljen"));
+          g.innerHTML = soundOn ? '🔊 <span class="snd-label">Zvok vklopljen</span>' : '🔇 <span class="snd-label">Zvok izklopljen</span>';
+        }
+        feedEl.querySelectorAll(".sound-btn").forEach(function (b) {
+          b.textContent = soundOn ? "🔊 Zvok vklopljen" : "🔇 Zvok izklopljen";
+        });
+      }
+      function setSound(on) {
+        soundOn = !!on;
+        userInteracted = true;
+        applySoundToAll();
+        updateSoundUI();
       }
       function flashTap(slide, symbol) {
         var stage = slide.querySelector(".stage");
@@ -355,7 +429,7 @@
         var actions = "";
         if (v.p === "youtube") {
           actions += '<a class="btn yt" href="' + esc(v.url) + '" target="_blank" rel="noopener">▶ Glej na YouTubu</a>';
-          actions += '<button class="btn sound-btn" type="button">🔇 Zvok</button>';
+          actions += '<button class="btn sound-btn" type="button">' + (soundOn ? "🔊 Zvok vklopljen" : "🔇 Zvok izklopljen") + "</button>";
         } else {
           actions += '<a class="btn" href="' + esc(v.url) + '" target="_blank" rel="noopener">Izvirnik ↗</a>';
         }
@@ -390,24 +464,63 @@
       /* ---------- Nalaganje / ustavljanje predvajanja ---------- */
       function loadEmbed(slide) {
         var stage = slide.querySelector(".stage");
-        if (!stage || stage.querySelector("iframe") || stage.querySelector(".th-wrap")) return;
+        if (!stage || stage.querySelector("iframe") || stage.querySelector(".th-wrap") || stage.querySelector(".yt-holder")) return;
         var v = VIDEOS[Number(slide.getAttribute("data-idx"))];
         var hint = stage.querySelector(".play-hint");
         if (hint) hint.remove();
         if (v.p === "youtube") {
-          var f = document.createElement("iframe");
-          f.src = ytSrc(v.key, slide.getAttribute("data-sound") !== "1");
-          f.title = v.title;
-          f.setAttribute("allow", YT_ALLOW);
-          f.setAttribute("allowfullscreen", "");
-          f.setAttribute("referrerpolicy", "strict-origin-when-cross-origin");
-          stage.appendChild(f);
+          var holder = document.createElement("div");
+          holder.className = "yt-holder";
+          var ph = document.createElement("div");
+          ph.id = "ytp-" + (++window.__ytSeq || (window.__ytSeq = 1));
+          holder.appendChild(ph);
+          stage.appendChild(holder);
           var sh = document.createElement("button");
           sh.type = "button";
           sh.className = "tap-shield";
           sh.setAttribute("aria-label", "Predvajaj ali ustavi: " + v.title);
           stage.appendChild(sh);
           slide.setAttribute("data-playing", "1");
+          whenYtReady(function () {
+            if (!holder.isConnected || slide._ytPlayer || !document.getElementById(ph.id)) return;
+            var vars = {
+              autoplay: 1, mute: effectiveMuted() ? 1 : 0, playsinline: 1,
+              rel: 0, modestbranding: 1, enablejsapi: 1
+            };
+            if (PAGE_ORIGIN) { vars.origin = PAGE_ORIGIN; vars.widget_referrer = PAGE_ORIGIN; }
+            try {
+              slide._ytPlayer = new YT.Player(ph.id, {
+                width: "100%", height: "100%", videoId: v.key, playerVars: vars,
+                events: {
+                  onReady: function (e) {
+                    slide._ytPlayer = e.target;
+                    applySoundToPlayer(e.target);
+                    try { e.target.playVideo(); } catch (err) {}
+                  },
+                  onStateChange: function (e) {
+                    if (e.data === 1) slide.setAttribute("data-playing", "1");
+                    else if (e.data === 2) slide.setAttribute("data-playing", "0");
+                  }
+                }
+              });
+            } catch (err) { ytFallback(); }
+          });
+          /* Rezerva: če se YouTube API ne naloži (brez omrežja/blokada),
+             po 4,5 s vstavimo navaden iframe z istim globalnim stanjem zvoka. */
+          function ytFallback() {
+            if (!holder.isConnected || slide._ytPlayer || holder.querySelector("iframe")) return;
+            var f = document.createElement("iframe");
+            f.className = "yt-fallback";
+            f.src = ytSrc(v.key, effectiveMuted());
+            f.title = v.title;
+            f.setAttribute("allow", YT_ALLOW);
+            f.setAttribute("allowfullscreen", "");
+            f.setAttribute("referrerpolicy", "strict-origin-when-cross-origin");
+            holder.innerHTML = "";
+            holder.appendChild(f);
+            setTimeout(function () { applySoundToSlide(slide); }, 1200);
+          }
+          setTimeout(ytFallback, 4500);
         } else if (v.p === "threads") {
           var wrap = document.createElement("div");
           wrap.className = "th-wrap";
@@ -434,9 +547,15 @@
         var stage = slide.querySelector(".stage");
         if (!stage) return;
         var v = VIDEOS[Number(slide.getAttribute("data-idx"))];
+        if (slide._ytPlayer) {
+          try { slide._ytPlayer.destroy(); } catch (e) {}
+          slide._ytPlayer = null;
+        }
+        var holder = stage.querySelector(".yt-holder");
+        if (holder) holder.remove();
         var emb = stage.querySelector("iframe") || stage.querySelector(".th-wrap");
-        if (!emb) return;
-        emb.remove();
+        if (!emb && !holder) return;
+        if (emb) emb.remove();
         var sh2 = stage.querySelector(".tap-shield");
         if (sh2) sh2.remove();
         var fl2 = stage.querySelector(".tap-flash");
@@ -582,17 +701,22 @@
         var v = VIDEOS[Number(slide.getAttribute("data-idx"))];
         if (e.target.closest(".code-btn")) { openSheet(v); return; }
         if (e.target.closest(".sound-btn")) {
-          var btn = e.target.closest(".sound-btn");
-          var on = slide.getAttribute("data-sound") === "1";
-          slide.setAttribute("data-sound", on ? "0" : "1");
-          btn.textContent = on ? "🔇 Zvok" : "🔊 Zvok gre";
-          var fr = slide.querySelector(".stage iframe");
-          if (v.p === "youtube" && fr) { fr.src = ytSrc(v.key, on); slide.setAttribute("data-playing", "1"); }
+          setSound(!soundOn);
           return;
         }
         if (e.target.closest(".tap-shield")) {
+          /* Prvi tap na video samo vklopi zvok (ne ustavi predvajanja). */
+          if (firstTapWasUnmute && Date.now() - firstTapAt < 700) {
+            firstTapWasUnmute = false;
+            flashTap(slide, "🔊");
+            return;
+          }
           var playing = slide.getAttribute("data-playing") !== "0";
-          ytCommand(slide.querySelector(".stage iframe"), playing ? "pauseVideo" : "playVideo");
+          if (slide._ytPlayer) {
+            try { if (playing) slide._ytPlayer.pauseVideo(); else slide._ytPlayer.playVideo(); } catch (err) {}
+          } else {
+            ytCommand(slide.querySelector(".stage iframe"), playing ? "pauseVideo" : "playVideo");
+          }
           slide.setAttribute("data-playing", playing ? "0" : "1");
           flashTap(slide, playing ? "❚❚" : "▶");
           return;
@@ -637,9 +761,31 @@
       });
       window.addEventListener("orientationchange", function () { setTimeout(fitAll, 120); });
 
+      document.getElementById("soundToggle").addEventListener("click", function () {
+        setSound(!soundOn);
+      });
+
+      /* Prva interakcija s stranjo (tap/klik/tipka) samodejno vklopi zvok,
+         če je globalno stanje vklopljeno — brskalniki pred tem samodejnega
+         predvajanja z zvokom ne dovolijo. */
+      document.addEventListener("pointerdown", function () {
+        if (userInteracted) return;
+        userInteracted = true;
+        firstTapAt = Date.now();
+        firstTapWasUnmute = soundOn;
+        applySoundToAll();
+        updateSoundUI();
+      }, true);
+      document.addEventListener("keydown", function () {
+        if (userInteracted) return;
+        userInteracted = true;
+        applySoundToAll();
+      }, true);
+
       renderChips();
       syncTopbarVar();
       render();
+      updateSoundUI();
     </script>
   </body>
 </html>
