@@ -90,9 +90,15 @@
         -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px);
       }
       .stage .th-wrap { position: absolute; inset: 0; overflow-y: auto; background: #fff; }
-      /* Prozorna plast nad YouTube predvajalnikom: prestreže tape, da ne odprejo zunanje aplikacije. */
+      /* Prozorna plast samo čez zgornji pas YouTube predvajalnika (naslov videa,
+         avatar kanala, gumba za deljenje) — tape tam prestreže, da ne odprejo
+         zunanje aplikacije. Preostali del predvajalnika (sredina in spodnja
+         kontrolna vrstica z gumbom za zvok in celozaslonskim gumbom) ostane
+         prost, da gumbi na predvajalniku res delujejo in predvajalnik prejme
+         uporabnikovo gesto, brez katere mobilni brskalniki zavračajo vklop zvoka. */
       .stage .tap-shield {
-        position: absolute; inset: 0; z-index: 2; cursor: pointer; touch-action: pan-y;
+        position: absolute; top: 0; left: 0; right: 0; height: 30%; max-height: 110px; min-height: 54px;
+        z-index: 2; cursor: pointer; touch-action: pan-y;
         background: transparent; border: 0; padding: 0; margin: 0;
         -webkit-tap-highlight-color: transparent;
       }
@@ -106,6 +112,14 @@
       .stage .tap-flash.show { opacity: 1; transition: none; }
       .stage .yt-holder { position: absolute; inset: 0; background: #000; }
       .stage .yt-holder iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block; background: #000; }
+      /* Nežna oznaka ogledanosti: tanka rdeča črta ob spodnjem robu videa,
+         kot na YouTubu — širina črte kaže delež že pogledanega videa;
+         v celoti pogledan video ima polno rdečo črto čez celo širino. */
+      .stage .watched-bar {
+        position: absolute; left: 0; right: 0; bottom: 0; height: 3px; z-index: 4;
+        background: rgba(255,255,255,.22); pointer-events: none;
+      }
+      .stage .watched-bar i { display: block; height: 100%; background: #ff0033; transition: width .4s linear; }
       .icon-btn.sound-toggle[aria-pressed="true"] { background: #fff; color: #101116; border-color: #fff; }
 
       /* ---------- Podatki pod videom ---------- */
@@ -275,21 +289,114 @@
         } catch (e) {}
         return "";
       })();
-      function ytSrc(key, muted) {
+      function ytSrc(key, muted, startSec) {
         var u = "https://www.youtube.com/embed/" + key +
           "?autoplay=1&mute=" + (muted ? "1" : "0") + "&playsinline=1&rel=0&modestbranding=1&enablejsapi=1";
+        if (startSec && startSec > 0) u += "&start=" + Math.floor(startSec);
         if (PAGE_ORIGIN) {
           u += "&origin=" + encodeURIComponent(PAGE_ORIGIN) +
                "&widget_referrer=" + encodeURIComponent(PAGE_ORIGIN);
         }
         return u;
       }
-      /* Tap na YouTube video ne sme odpreti zunanje aplikacije YouTube: nad
-         predvajalnik položimo prozorno plast (tap-shield), ki tap prestreže in
-         prek sporočil postMessage (enablejsapi=1) predvajanje samo ustavi ali
-         nadaljuje znotraj strani. Povezave znotraj predvajalnika (naslov videa,
-         logotip YouTube) tako niso dosegljive; odhod na YouTube ostane le prek
-         ločenega gumba »Glej na YouTubu«. */
+      /* ---------- Ogledanost (rdeča črta pod videom) ----------
+         Za vsak video se na napravi (localStorage) shrani delež, koliko ga
+         je bilo že pogledanega (0–1), posebej po platformi in ključu videa.
+         Prikaz je nežna tanka rdeča črta ob spodnjem robu videa, kot na
+         YouTubu: delna črta za delno pogledan video, polna črta čez celo
+         širino za v celoti pogledanega. Brez dodatnih napisov. */
+      var WATCH_KEY = "nik-watched-v1";
+      var watchData = {};
+      try {
+        var savedWatch = JSON.parse(localStorage.getItem(WATCH_KEY) || "{}");
+        if (savedWatch && typeof savedWatch === "object") watchData = savedWatch;
+      } catch (e) { watchData = {}; }
+      var watchSaveTimer = null;
+      function watchId(v) { return v.p + ":" + v.key; }
+      function getProgress(v) {
+        var p = watchData[watchId(v)];
+        return (typeof p === "number" && p > 0) ? Math.min(p, 1) : 0;
+      }
+      function saveWatchNow() {
+        try { localStorage.setItem(WATCH_KEY, JSON.stringify(watchData)); } catch (e) {}
+      }
+      function scheduleWatchSave() {
+        if (watchSaveTimer) return;
+        watchSaveTimer = setTimeout(function () { watchSaveTimer = null; saveWatchNow(); }, 800);
+      }
+      function paintBar(slide) {
+        var stage = slide.querySelector(".stage");
+        if (!stage) return;
+        var v = VIDEOS[Number(slide.getAttribute("data-idx"))];
+        if (!v) return;
+        var p = getProgress(v);
+        var bar = stage.querySelector(".watched-bar");
+        if (p <= 0) { if (bar) bar.remove(); return; }
+        if (!bar) {
+          bar = document.createElement("div");
+          bar.className = "watched-bar";
+          bar.innerHTML = "<i></i>";
+          stage.appendChild(bar);
+        }
+        bar.querySelector("i").style.width = (p * 100).toFixed(1) + "%";
+      }
+      function watchedBarHTML(v) {
+        var p = getProgress(v);
+        if (p <= 0) return "";
+        return '<div class="watched-bar"><i style="width:' + (p * 100).toFixed(1) + '%"></i></div>';
+      }
+      /* Napredek se nikoli ne zmanjša: črta kaže najdlje doseženi položaj. */
+      function setProgress(slide, frac) {
+        if (!slide) return;
+        var v = VIDEOS[Number(slide.getAttribute("data-idx"))];
+        if (!v || typeof frac !== "number" || isNaN(frac)) return;
+        frac = Math.max(0, Math.min(1, frac));
+        if (frac >= 0.98) frac = 1;
+        var id = watchId(v);
+        if (frac <= (watchData[id] || 0)) { paintBar(slide); return; }
+        watchData[id] = frac;
+        paintBar(slide);
+        scheduleWatchSave();
+      }
+      /* Merjenje napredka enkrat na sekundo za aktivni video:
+         - YouTube: prek uradnega IFrame API-ja (trenutni čas / dolžina);
+           konec videa (stanje ENDED) šteje kot pogledano v celoti.
+         - Facebook / Instagram / Threads: vdelave ne ponujajo API-ja za
+           položaj ali konec predvajanja, zato se šteje čas, ko je video
+           aktiven na zaslonu (celozaslonski feed) — po 30 sekundah
+           aktivnega gledanja se video označi kot pogledan v celoti. */
+      var FULL_WATCH_SEC = 30;
+      setInterval(function () {
+        if (!activeSlide || document.hidden) return;
+        var v = VIDEOS[Number(activeSlide.getAttribute("data-idx"))];
+        if (!v) return;
+        if (v.p === "youtube") {
+          if (activeSlide._ytPlayer) {
+            try {
+              var dur = activeSlide._ytPlayer.getDuration();
+              var cur = activeSlide._ytPlayer.getCurrentTime();
+              if (dur > 0 && cur >= 0) setProgress(activeSlide, cur / dur);
+            } catch (e) {}
+          }
+        } else {
+          var st = activeSlide.querySelector(".stage");
+          if (st && (st.querySelector("iframe") || st.querySelector(".th-wrap"))) {
+            activeSlide._dwell = (activeSlide._dwell || 0) + 1;
+            setProgress(activeSlide, activeSlide._dwell / FULL_WATCH_SEC);
+          }
+        }
+      }, 1000);
+      window.addEventListener("pagehide", saveWatchNow);
+
+      /* Tap na YouTube video ne sme odpreti zunanje aplikacije YouTube:
+         prozorna plast (tap-shield) pokriva samo zgornji pas predvajalnika
+         (naslov videa, avatar, deljenje) in tape tam prestreže ter prek
+         YouTube API / postMessage predvajanje samo ustavi ali nadaljuje
+         znotraj strani. Sredina in spodnja kontrolna vrstica predvajalnika
+         ostaneta prosti: gumbi na predvajalniku (zvok, cel zaslon) morajo
+         delovati, predvajalnik pa mora prejeti pravo uporabnikovo gesto —
+         brez nje mobilni brskalniki (zlasti iOS) programski vklop zvoka iz
+         nadrejene strani tiho zavrnejo in video ostane nem. */
       function ytCommand(frame, func, args) {
         if (frame && frame.contentWindow) {
           frame.contentWindow.postMessage(JSON.stringify({ event: "command", func: func, args: args || [] }), "https://www.youtube.com");
@@ -335,6 +442,15 @@
           if (soundOn && userInteracted) { player.unMute(); player.setVolume(100); }
           else { player.mute(); }
         } catch (e) {}
+        /* Rezerva: isti ukaz še neposredno prek postMessage na iframe
+           predvajalnika, če bi klic prek API objekta odpovedal. */
+        try {
+          var fr = player.getIframe && player.getIframe();
+          if (fr) {
+            if (soundOn && userInteracted) { ytCommand(fr, "unMute"); ytCommand(fr, "setVolume", [100]); }
+            else ytCommand(fr, "mute");
+          }
+        } catch (e) {}
       }
       function applySoundToSlide(slide) {
         if (slide._ytPlayer) { applySoundToPlayer(slide._ytPlayer); return; }
@@ -347,6 +463,96 @@
       function applySoundToAll() {
         feedEl.querySelectorAll(".slide[data-idx]").forEach(applySoundToSlide);
       }
+
+      /* ---------- Preverba zvoka pri rezervnih (navadnih) iframe vdelavah ----------
+         Za navaden iframe (rezerva, ko se YouTube API ne naloži) se na
+         predvajalnik naročimo prek sporočila »listening«; predvajalnik nato
+         pošilja dogodke infoDelivery s trenutnim stanjem (muted, volume),
+         da vemo, ali je ukaz za zvok res prišel skozi. */
+      function subscribeFallback(slide) {
+        var fr = slide.querySelector(".stage iframe.yt-fallback");
+        if (!fr || !fr.contentWindow || !slide._fbId) return;
+        try {
+          fr.contentWindow.postMessage(JSON.stringify({ event: "listening", id: slide._fbId, channel: "widget" }), "https://www.youtube.com");
+        } catch (e) {}
+      }
+      window.addEventListener("message", function (e) {
+        if (e.origin !== "https://www.youtube.com" || typeof e.data !== "string") return;
+        var d = null;
+        try { d = JSON.parse(e.data); } catch (err) { return; }
+        if (!d || !d.id) return;
+        if (d.event === "onStateChange") {
+          /* Konec videa pri rezervni vdelavi: pogledano v celoti. */
+          feedEl.querySelectorAll(".slide[data-idx]").forEach(function (s) {
+            if (s._fbId === d.id && d.info === 0) setProgress(s, 1);
+          });
+          return;
+        }
+        if (d.event !== "infoDelivery" || !d.info) return;
+        feedEl.querySelectorAll(".slide[data-idx]").forEach(function (s) {
+          if (s._fbId !== d.id) return;
+          if (typeof d.info.muted === "boolean") s._fbMuted = d.info.muted;
+          /* infoDelivery nosi tudi trenutni čas in dolžino — napredek ogleda. */
+          if (typeof d.info.currentTime === "number" && d.info.duration > 0) {
+            setProgress(s, d.info.currentTime / d.info.duration);
+          }
+        });
+      });
+
+      /* Zadnja rezerva za zvok: če predvajalnik aktivnega videa po vseh
+         ukazih še vedno javi, da je utišan, ga zamenjamo z navadnim iframeom,
+         ki se naloži že z vklopljenim zvokom (mute=0) in nadaljuje od
+         trenutnega položaja. Stran je bila do takrat že aktivirana z
+         uporabnikovo gesto, zato brskalnik tako predvajanje dovoli. */
+      function rebuildActiveUnmuted(slide) {
+        var stage = slide.querySelector(".stage");
+        if (!stage) return;
+        var v = VIDEOS[Number(slide.getAttribute("data-idx"))];
+        var t = 0;
+        if (slide._ytPlayer) {
+          try { t = slide._ytPlayer.getCurrentTime() || 0; } catch (e) {}
+          try { slide._ytPlayer.destroy(); } catch (e) {}
+          slide._ytPlayer = null;
+        }
+        var holder = stage.querySelector(".yt-holder");
+        if (!holder) {
+          holder = document.createElement("div");
+          holder.className = "yt-holder";
+          stage.insertBefore(holder, stage.firstChild);
+        }
+        holder.innerHTML = "";
+        var f = document.createElement("iframe");
+        f.className = "yt-fallback";
+        f.id = "ytfb-" + (++window.__ytFbSeq || (window.__ytFbSeq = 1));
+        slide._fbId = f.id;
+        slide._fbMuted = false;
+        slide._rebuiltUnmuted = true;
+        f.src = ytSrc(v.key, false, t);
+        f.title = v.title;
+        f.setAttribute("allow", YT_ALLOW);
+        f.setAttribute("allowfullscreen", "");
+        f.setAttribute("referrerpolicy", "strict-origin-when-cross-origin");
+        f.addEventListener("load", function () { subscribeFallback(slide); });
+        holder.appendChild(f);
+        slide.setAttribute("data-playing", "1");
+      }
+      var verifyTimer = null;
+      function scheduleVerify(allowFallbackRebuild) {
+        clearTimeout(verifyTimer);
+        verifyTimer = setTimeout(function () { verifyActiveSound(allowFallbackRebuild); }, 550);
+      }
+      function verifyActiveSound(allowFallbackRebuild) {
+        if (!soundOn || !userInteracted || !activeSlide) return;
+        var slide = activeSlide;
+        if (slide._rebuiltUnmuted) return;
+        if (slide._ytPlayer) {
+          var muted = null;
+          try { muted = slide._ytPlayer.isMuted(); } catch (e) {}
+          if (muted === true) rebuildActiveUnmuted(slide);
+          return;
+        }
+        if (allowFallbackRebuild && slide._fbMuted === true) rebuildActiveUnmuted(slide);
+      }
       function updateSoundUI() {
         var g = document.getElementById("soundToggle");
         if (g) {
@@ -355,7 +561,30 @@
           g.innerHTML = soundOn ? '🔊 <span class="snd-label">Zvok vklopljen</span>' : '🔇 <span class="snd-label">Zvok izklopljen</span>';
         }
         feedEl.querySelectorAll(".sound-btn").forEach(function (b) {
-          b.textContent = soundOn ? "🔊 Zvok vklopljen" : "🔇 Zvok izklopljen";
+          if (b.classList.contains("ext")) {
+            b.textContent = soundOn ? "🔊 Zvok: v predvajalniku" : "🔇 Zvok izklopljen";
+          } else {
+            b.textContent = soundOn ? "🔊 Zvok vklopljen" : "🔇 Zvok izklopljen";
+          }
+        });
+      }
+      /* Facebook in Instagram v svojih vdelavah ne ponujata programskega
+         nadzora zvoka (ni parametra ne sporočilnega API-ja), zato generalni
+         izklop zvoka pri njiju uveljavimo z vnovičnim nalaganjem vdelave na
+         mestu: predvajalnik ostane na zaslonu in video se predvaja naprej,
+         le da se vrne v privzeto tiho stanje platforme (samodejno
+         predvajanje je vedno utišano). Threads vdelave zvoka samodejno
+         nikoli ne predvajajo (predvajanje se začne šele s klikom v
+         predvajalniku), zato so tihe že po zasnovi. */
+      function muteNonYtInPlace() {
+        feedEl.querySelectorAll(".slide[data-idx]").forEach(function (s) {
+          var v = VIDEOS[Number(s.getAttribute("data-idx"))];
+          if (!v || v.p === "youtube" || v.p === "threads") return;
+          var stage = s.querySelector(".stage");
+          if (stage && stage.querySelector("iframe")) {
+            unloadEmbed(s);
+            loadEmbed(s);
+          }
         });
       }
       function setSound(on) {
@@ -363,6 +592,10 @@
         userInteracted = true;
         applySoundToAll();
         updateSoundUI();
+        if (!soundOn) { muteNonYtInPlace(); return; }
+        /* Po vklopu preverimo, ali je zvok pri aktivnem videu res prišel
+           skozi; če ne, ga zamenjamo z vdelavo, naloženo z vklopljenim zvokom. */
+        scheduleVerify(true);
       }
       function flashTap(slide, symbol) {
         var stage = slide.querySelector(".stage");
@@ -429,14 +662,22 @@
         var actions = "";
         if (v.p === "youtube") {
           actions += '<a class="btn yt" href="' + esc(v.url) + '" target="_blank" rel="noopener">▶ Glej na YouTubu</a>';
-          actions += '<button class="btn sound-btn" type="button">' + (soundOn ? "🔊 Zvok vklopljen" : "🔇 Zvok izklopljen") + "</button>";
         } else {
           actions += '<a class="btn" href="' + esc(v.url) + '" target="_blank" rel="noopener">Izvirnik ↗</a>';
+        }
+        if (v.p === "youtube") {
+          actions += '<button class="btn sound-btn" type="button">' + (soundOn ? "🔊 Zvok vklopljen" : "🔇 Zvok izklopljen") + "</button>";
+        } else {
+          /* Facebook/Instagram/Threads zvoka ne dovolijo vklopiti programsko —
+             napis na gumbu to pove pošteno: zvok se vklopi z gumbom v
+             predvajalniku videa; globalni izklop pa velja tudi zanje. */
+          actions += '<button class="btn sound-btn ext" type="button" title="Zvok pri tem videu vklopiš z gumbom v predvajalniku; izklop z generalnim gumbom velja tudi zanj.">' + (soundOn ? "🔊 Zvok: v predvajalniku" : "🔇 Zvok izklopljen") + "</button>";
         }
         actions += '<button class="btn code-btn" type="button">Embed koda</button>';
         return '<section class="slide" data-idx="' + idx + '" data-pos="' + pos + '" aria-label="' + esc(v.title) + '">' +
           '<div class="stage">' + posterHTML(v) +
             '<button class="play-hint" type="button" aria-label="Predvajaj: ' + esc(v.title) + '">▶</button>' +
+            watchedBarHTML(v) +
           "</div>" +
           '<div class="slide-info">' +
             '<span class="badge" style="--c:' + P.color + '"><span class="dot"></span>' + P.name +
@@ -496,10 +737,12 @@
                     slide._ytPlayer = e.target;
                     applySoundToPlayer(e.target);
                     try { e.target.playVideo(); } catch (err) {}
+                    if (slide === activeSlide) scheduleVerify(false);
                   },
                   onStateChange: function (e) {
                     if (e.data === 1) slide.setAttribute("data-playing", "1");
                     else if (e.data === 2) slide.setAttribute("data-playing", "0");
+                    else if (e.data === 0) { slide.setAttribute("data-playing", "0"); setProgress(slide, 1); }
                   }
                 }
               });
@@ -511,6 +754,9 @@
             if (!holder.isConnected || slide._ytPlayer || holder.querySelector("iframe")) return;
             var f = document.createElement("iframe");
             f.className = "yt-fallback";
+            f.id = "ytfb-" + (++window.__ytFbSeq || (window.__ytFbSeq = 1));
+            slide._fbId = f.id;
+            f.addEventListener("load", function () { subscribeFallback(slide); });
             f.src = ytSrc(v.key, effectiveMuted());
             f.title = v.title;
             f.setAttribute("allow", YT_ALLOW);
@@ -551,6 +797,9 @@
           try { slide._ytPlayer.destroy(); } catch (e) {}
           slide._ytPlayer = null;
         }
+        slide._fbId = null;
+        slide._fbMuted = null;
+        slide._rebuiltUnmuted = false;
         var holder = stage.querySelector(".yt-holder");
         if (holder) holder.remove();
         var emb = stage.querySelector("iframe") || stage.querySelector(".th-wrap");
@@ -574,6 +823,9 @@
             if (en.intersectionRatio >= 0.6) {
               activeSlide = en.target;
               loadEmbed(en.target);
+              /* Ob vsaki aktivaciji znova uveljavimo globalno stanje zvoka. */
+              applySoundToSlide(en.target);
+              if (soundOn && userInteracted) scheduleVerify(false);
               updateCounter();
             } else if (en.intersectionRatio <= 0.2) {
               unloadEmbed(en.target);
@@ -768,18 +1020,24 @@
       /* Prva interakcija s stranjo (tap/klik/tipka) samodejno vklopi zvok,
          če je globalno stanje vklopljeno — brskalniki pred tem samodejnega
          predvajanja z zvokom ne dovolijo. */
-      document.addEventListener("pointerdown", function () {
+      document.addEventListener("pointerdown", function (e) {
         if (userInteracted) return;
+        /* Pritisk na gumb za zvok obravnava njegov klik sam (setSound) —
+           sicer bi ta poslušalec zvok najprej vklopil, klik pa ga takoj
+           spet izklopil in gumb bi bil videti pokvarjen. */
+        if (e.target && e.target.closest && e.target.closest("#soundToggle, .sound-btn")) return;
         userInteracted = true;
         firstTapAt = Date.now();
         firstTapWasUnmute = soundOn;
         applySoundToAll();
         updateSoundUI();
+        scheduleVerify(false);
       }, true);
       document.addEventListener("keydown", function () {
         if (userInteracted) return;
         userInteracted = true;
         applySoundToAll();
+        scheduleVerify(false);
       }, true);
 
       renderChips();
