@@ -801,14 +801,6 @@
         return h;
       }
 
-      function picksHeaderHTML() {
-        var s = eduStats();
-        return '<section class="slide picks-head"><div class="picks-card">' +
-          "<h2>⭐ Claudovi predlogi tedna</h2>" +
-          '<p class="picks-sub">Teden 2026-W51 · objavljeno 10. december 2026</p>' +
-          "<p>Izobraževalni videi za ta teden: poskusi doma, magneti, elektrika in vesolje, Infodrom in Cevkovo mesto ter počasna angleščina in kitajščina — skupaj z izbranimi iz zbirke <strong>" + s.total + " videov</strong>. Ko jih pogledaš vse do konca, se odklenejo ostali videi.</p>" +
-        "</div></section>";
-      }
 
       function eduDividerHTML() {
         var s = eduStats();
@@ -881,7 +873,7 @@
           '<a href="https://www.facebook.com/saved/?list_id=10168096966873975" target="_blank" rel="noopener">Facebook zbirka »Nik«</a> · ' +
           '<a href="https://www.instagram.com/matejkolakovic/saved/nik/18079888667035944/" target="_blank" rel="noopener">Instagram zbirka »nik«</a> · ' +
           '<a href="https://www.threads.com/saved" target="_blank" rel="noopener">Threads shranjene objave</a>.</p>' +
-          "<p>Na vrhu feeda je izobraževalni del: razdelek <strong>»⭐ Claudovi predlogi tedna«</strong> (teden 2026-W51) in izbrani izobraževalni videi iz zbirke — skupaj <strong>37 videov</strong> z značko 📚. Ostali videi se odklenejo, ko so vsi izobraževalni videi pogledani do konca.</p>" +
+          "<p>Na vrhu feeda je izobraževalni del — skupaj <strong>37 videov</strong> z značko 📚. Ostali videi se odklenejo, ko so vsi izobraževalni videi pogledani do konca.</p>" +
           "<p>Seznam »Nik zanimivo« je zaseben, zato so bili YouTube videi izluščeni iz prijavljenega računa: vseh 42 vidnih videov (37 običajnih in 5 Shorts) ter vsi videi s seznama »Saved Shorts«. Shranjeni Facebook videi so bili pregledani za primernost za otroka; dodanih je bilo 40 primernih, neustrezni in nedostopni pa odstranjeni.</p>" +
           "<p>Videi se predvajajo prek uradnih vdelav posameznih platform. Če kateri odpove, ga odpri prek gumba »Izvirnik« oz. »Glej na YouTubu«.</p>" +
         "</div></section>";
@@ -1094,18 +1086,9 @@
           parts.push(slideHTML(x.v, x.i, pos, currentList.length));
         });
         var html = parts.join("");
-        var hasPicks = currentList.some(function (x) { return !!x.v.pick; });
-        var showHeader = hasPicks && (state.platform === "all" || state.platform === "youtube" || state.platform === "edu") && !state.q;
-        if (showHeader) {
-          html = picksHeaderHTML() + html;
-        }
         html += endSlideHTML();
         feedEl.innerHTML = html;
         feedEl.scrollTop = 0;
-        if (showHeader) {
-          var fv = feedEl.querySelector(".slide[data-idx]");
-          if (fv) fv.classList.add("first-after-picks");
-        }
         fitAll();
         if (observer) {
           feedEl.querySelectorAll(".slide[data-idx]").forEach(function (s) { observer.observe(s); });
