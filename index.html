@@ -948,13 +948,10 @@
         if (isLocked(v)) return lockedSlideHTML(v, idx, pos);
         var P = PLATFORMS[v.p];
         var actions = "";
-        /* Cel zaslon takoj: gumb je viden od začetka, pod videom. */
+        /* Cel zaslon takoj: gumb je viden od začetka, pod videom.
+           Noben gumb ne vodi na izvirnik (YouTube/Facebook/Instagram/
+           Threads) — ogled je mogoč samo vdelano na tej strani. */
         actions += '<button class="btn fs-btn" type="button" aria-label="Cel zaslon: ' + esc(v.title) + '">⛶ Cel zaslon</button>';
-        if (v.p === "youtube") {
-          actions += '<a class="btn yt" href="' + esc(v.url) + '" target="_blank" rel="noopener">▶ Glej na YouTubu</a>';
-        } else {
-          actions += '<a class="btn" href="' + esc(v.url) + '" target="_blank" rel="noopener">Izvirnik ↗</a>';
-        }
         if (v.p === "youtube") {
           actions += '<button class="btn sound-btn" type="button">' + (soundOn ? "🔊 Zvok vklopljen" : "🔇 Zvok izklopljen") + "</button>";
         } else {
@@ -986,15 +983,12 @@
         return '<section class="slide end"><div class="end-card">' +
           "<h2>To je vse 🎬</h2>" +
           "<p>Posnetek zbirk: <strong>sreda, 16. december 2026</strong> · skupaj <strong>200 videov</strong> (YouTube 72, Facebook 63, Instagram 56, Threads 9) · nazadnje osveženo <strong>16. decembra 2026</strong> · zbirke se osvežujejo vsako <strong>sredo ob 14:00</strong>.</p>" +
-          '<p>Viri: <a href="https://www.youtube.com/watch?v=ltdzIN7zZok&amp;list=PLomsrrN0anOiEkdGEx8Myl3du_UCKhyeZ" target="_blank" rel="noopener">YouTube seznam »Nik zanimivo«</a> · ' +
-          '<a href="https://www.facebook.com/saved/?list_id=10168096966873975" target="_blank" rel="noopener">Facebook zbirka »Nik«</a> · ' +
-          '<a href="https://www.instagram.com/matejkolakovic/saved/nik/18079888667035944/" target="_blank" rel="noopener">Instagram zbirka »nik«</a> · ' +
-          '<a href="https://www.threads.com/saved" target="_blank" rel="noopener">Threads shranjene objave</a>.</p>' +
+          '<p>Viri: YouTube seznam »Nik zanimivo« · Facebook zbirka »Nik« · Instagram zbirka »nik« · Threads shranjene objave. Videi se gledajo samo na tej strani.</p>' +
           "<p>Na vrhu feeda je izobraževalni del: izbrani izobraževalni videi — skupaj <strong>50 videov</strong> z značko 📚 (25 Claudovih predlogov in 25 izbranih izobraževalnih shranjenih videov). Ostali videi se odklenejo, ko so vsi izobraževalni videi pogledani do konca.</p>" +
           "<p>Seznam »Nik zanimivo« je zaseben, zato so bili YouTube videi izluščeni iz prijavljenega računa: vseh 42 vidnih videov (37 običajnih in 5 Shorts) ter vsi videi s seznama »Saved Shorts«. Shranjeni Facebook videi so bili pregledani za primernost za otroka; dodanih je bilo 40 primernih, neustrezni in nedostopni pa odstranjeni.</p>" +
           "<p>Videi z značko <strong>💙 Od očija</strong> so tisti, ki jih je oči osebno shranil za Nika na YouTubu, Facebooku, Instagramu in Threadsu; Claudovi predlogi te značke nimajo.</p>" +
           "<p>Po <strong>30 ogledanih videih</strong> se stran zaklene za <strong>dve uri pavze</strong> 🌿 — števec in zaklep se shranita na napravi, po pavzi se števec začne znova.</p>" +
-          "<p>Videi se predvajajo prek uradnih vdelav posameznih platform. Če kateri odpove, ga odpri prek gumba »Izvirnik« oz. »Glej na YouTubu«.</p>" +
+          "<p>Videi se predvajajo prek uradnih vdelav posameznih platform, samo na tej strani.</p>" +
         "</div></section>";
       }
 
@@ -1007,6 +1001,22 @@
         if (!p || p.classList.contains("gone")) return;
         p.classList.add("gone");
         setTimeout(function () { if (p.parentNode) p.remove(); }, 450);
+      }
+      /* Prozorna plast čez zgornji pas vdelave (glava platforme z
+         logotipom in povezavo na izvirnik) pri Facebook/Instagram/
+         Threads — enako kot tap-shield pri YouTubu, da tap tam ne
+         odpre platforme. Sredina in spodnji gumbi predvajalnika
+         (predvajanje, zvok, cel zaslon) ostanejo prosti. Povezav
+         znotraj same vdelave (logotipi, končni zasloni) zaradi
+         cross-origin omejitev ni mogoče odstraniti. */
+      function addHeaderShield(stage) {
+        if (!stage || stage.querySelector(".tap-shield")) return;
+        var sh = document.createElement("button");
+        sh.type = "button";
+        sh.className = "tap-shield";
+        sh.setAttribute("aria-hidden", "true");
+        sh.tabIndex = -1;
+        stage.appendChild(sh);
       }
       function loadEmbed(slide) {
         var stage = slide.querySelector(".stage");
@@ -1086,9 +1096,10 @@
           }
           setTimeout(ytFallback, 3000);
         } else if (v.p === "threads") {
+          addHeaderShield(stage);
           var wrap = document.createElement("div");
           wrap.className = "th-wrap";
-          wrap.innerHTML = '<blockquote class="text-post-media" data-text-post-permalink="' + esc(v.url) + '" data-text-post-version="0"><a href="' + esc(v.url) + '" target="_blank" rel="noopener">Oglej si na Threads ↗</a></blockquote>';
+          wrap.innerHTML = '<blockquote class="text-post-media" data-text-post-permalink="' + esc(v.url) + '" data-text-post-version="0"><span>Video se nalaga …</span></blockquote>';
           stage.appendChild(wrap);
           setTimeout(function () { hidePoster(stage); }, 1800);
           if (!document.querySelector('script[src="https://www.threads.net/embed.js"]')) {
@@ -1097,6 +1108,7 @@
             document.body.appendChild(s);
           } else if (window.instgrm) { /* threads embed se obdela ob nalaganju skripte */ }
         } else {
+          addHeaderShield(stage);
           var src = v.src;
           if (v.p === "facebook" && src.indexOf("autoplay") === -1) src += "&autoplay=1";
           var f2 = document.createElement("iframe");
@@ -1309,6 +1321,7 @@
           return;
         }
         if (e.target.closest(".tap-shield")) {
+          if (v.p !== "youtube") return;
           /* Prvi tap na video samo vklopi zvok (ne ustavi predvajanja). */
           if (firstTapWasUnmute && Date.now() - firstTapAt < 700) {
             firstTapWasUnmute = false;
