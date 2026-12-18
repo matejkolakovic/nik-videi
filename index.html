@@ -579,13 +579,14 @@
       }, 1000);
       window.addEventListener("pagehide", saveWatchNow);
 
-      /* ---------- Izobraževalni videi in zaklep ostalih ----------
-         Videi z oznako »edu« (za zdaj Claudovi predlogi tedna; nabor se
-         razširi samo z dodajanjem oznake edu novim videom, npr. iz
-         educational-picks.json) so v feedu vedno prvi. Vsi ostali videi so
-         zaklenjeni, dokler niso VSI izobraževalni videi pogledani v celoti
-         (napredek 1 v istem localStorage zapisu ogledanosti) — zaklep je
-         torej vezan na napravo, enako kot oznaka ogledanosti. */
+      /* ---------- Vrstni red, izobraževalni videi in zaklep ----------
+         Od 18. 12. 2026 (Matej): feed se vedno začne z videi, ki jih je
+         Matej osebno shranil za Nika (»💙 Od očija«, brez oznake pick),
+         Claudovi predlogi (pick: true) pridejo za njimi. Matejevi shranjeni
+         videi zato NISO izobraževalno zaklenjeni — oči jih je izbral sam.
+         Izobraževalni zaklep ostane za neizobraževalne Claudove predloge:
+         zaklenjeni so, dokler niso VSI izobraževalni videi (edu) pogledani
+         v celoti (napredek 1 v localStorage zapisu ogledanosti, na napravo). */
       function eduStats() {
         var total = 0, done = 0;
         VIDEOS.forEach(function (v) {
@@ -599,7 +600,7 @@
         var s = eduStats();
         return s.total === 0 || s.done >= s.total;
       }
-      function isLocked(v) { return !v.edu && !eduUnlocked(); }
+      function isLocked(v) { return !!v.pick && !v.edu && !eduUnlocked(); }
       var lastEduDone = -1;
       function afterProgressChange() {
         var s = eduStats();
@@ -1196,24 +1197,25 @@
         if (observer) observer.disconnect();
         activeSlide = null;
         currentList = VIDEOS.map(function (v, i) { return { v: v, i: i }; }).filter(function (x) {
-          if (state.platform === "edu") { if (!x.v.edu) return false; }
+          if (state.platform === "oci") { if (x.v.pick) return false; }
+          else if (state.platform === "edu") { if (!x.v.edu) return false; }
           else if (state.platform !== "all" && x.v.p !== state.platform) return false;
           if (!state.q) return true;
           return (x.v.title + " " + x.v.author).toLowerCase().indexOf(state.q) !== -1;
         });
-        /* Izobraževalni videi vedno prvi, ostali za njimi; vrstni red znotraj vsake skupine se ohrani. */
-        currentList.sort(function (a, b) { return (a.v.edu ? 0 : 1) - (b.v.edu ? 0 : 1); });
+        /* Matejevi shranjeni videi (💙 Od očija, brez pick) vedno prvi,
+           Claudovi predlogi za njimi; vrstni red znotraj skupine se ohrani. */
+        currentList.sort(function (a, b) { return (a.v.pick ? 1 : 0) - (b.v.pick ? 1 : 0); });
         if (!currentList.length) {
           feedEl.innerHTML = '<div class="empty-feed">Noben video ne ustreza iskanju.</div>';
           document.getElementById("counter").textContent = "";
           updateRail();
           return;
         }
-        var locked = !eduUnlocked();
         var dividerDone = false;
         var parts = [];
         currentList.forEach(function (x, pos) {
-          if (locked && !x.v.edu && !dividerDone) { parts.push(eduDividerHTML()); dividerDone = true; }
+          if (isLocked(x.v) && !dividerDone) { parts.push(eduDividerHTML()); dividerDone = true; }
           parts.push(slideHTML(x.v, x.i, pos, currentList.length));
         });
         var html = parts.join("");
@@ -1232,8 +1234,8 @@
 
       function renderChips() {
         var counts = { all: VIDEOS.length };
-        VIDEOS.forEach(function (v) { counts[v.p] = (counts[v.p] || 0) + 1; if (v.edu) counts.edu = (counts.edu || 0) + 1; });
-        var defs = [{ id: "all", name: "Vse", color: "#ff4d2e" }].concat(ORDER.map(function (p) {
+        VIDEOS.forEach(function (v) { counts[v.p] = (counts[v.p] || 0) + 1; if (v.edu) counts.edu = (counts.edu || 0) + 1; if (!v.pick) counts.oci = (counts.oci || 0) + 1; });
+        var defs = [{ id: "all", name: "Vse", color: "#ff4d2e" }, { id: "oci", name: "💙 Oči", color: "#4da3ff" }].concat(ORDER.map(function (p) {
           return { id: p, name: PLATFORMS[p].name, color: PLATFORMS[p].color };
         })).concat([{ id: "edu", name: "📚 Izobraževalno", color: "#f5b83d" }]);
         document.getElementById("chips").innerHTML = defs.map(function (d) {
