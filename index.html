@@ -194,6 +194,36 @@
         padding: 2px 9px; border-radius: 999px; font-size: 11px; font-weight: 700;
         letter-spacing: .03em; text-transform: none; margin-left: 4px; white-space: nowrap;
       }
+      /* Značka »Od očija«: videi, ki jih je oči osebno shranil za Nika
+         (vsi brez oznake pick — pick so Claudovi predlogi). Stoji v
+         vrstici z značko platforme pod videom, da ne prekriva
+         predvajalnika in njegovih gumbov. */
+      .dad-tag {
+        background: rgba(64,156,255,.22); color: #bfe0ff; border: 1px solid rgba(64,156,255,.65);
+        padding: 2px 10px; border-radius: 999px; font-size: 12.5px; font-weight: 800;
+        letter-spacing: .02em; text-transform: none; margin-left: 4px; white-space: nowrap;
+      }
+      /* Zaslon za pavzo po 30 ogledanih videih: prekrije cel feed,
+         predvajanje se ustavi, odštevanje teče do odklepa čez 2 uri. */
+      .break-overlay {
+        position: fixed; inset: 0; z-index: 200; display: flex; flex-direction: column;
+        align-items: center; justify-content: center; gap: 14px; padding: 28px 24px;
+        text-align: center; background: linear-gradient(160deg, #0d2818, #07130c 70%);
+      }
+      .break-overlay[hidden] { display: none; }
+      .break-ic { font-size: 64px; line-height: 1; }
+      .break-overlay h2 {
+        font-family: "Sora", sans-serif; font-size: clamp(26px, 7vw, 40px);
+        margin: 0; line-height: 1.2;
+      }
+      .break-overlay p { margin: 0; font-size: clamp(16px, 4.4vw, 20px); line-height: 1.55; max-width: 460px; color: var(--ink); }
+      .break-timer {
+        font-family: "Sora", sans-serif; font-weight: 800; font-variant-numeric: tabular-nums;
+        font-size: clamp(34px, 10vw, 56px); line-height: 1.1; color: #8fe3ae;
+        background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.2);
+        border-radius: 20px; padding: 12px 26px;
+      }
+      .break-overlay .break-sub { color: var(--muted); font-size: 14.5px; }
 
       /* ---------- Zaklep: ostali videi do ogleda vseh izobraževalnih ---------- */
       .stage .poster.blurred { filter: blur(16px) brightness(.55); transform: scale(1.08); }
@@ -282,6 +312,14 @@
     <main class="feed" id="feed" aria-label="Video feed"></main>
 
     <div class="unlock-toast" id="unlockToast" hidden>Odklenjeno! 🎉<br />Zdaj lahko gledaš vse videe.</div>
+
+    <div class="break-overlay" id="breakOverlay" hidden role="alertdialog" aria-label="Pavza po 30 videih">
+      <div class="break-ic">🌿</div>
+      <h2>Pavza!</h2>
+      <p>Ogledal si si <strong>30 videov</strong>. Zdaj <strong>dve uri odmora</strong> — pojdi ven, se igraj, potem se vrni. 💙</p>
+      <div class="break-timer" id="breakTimer">2:00:00</div>
+      <p class="break-sub">Videi se sami odklenejo, ko odštevanje pride do nič.</p>
+    </div>
 
     <div class="rail" aria-hidden="false">
       <button id="navUp" type="button" aria-label="Prejšnji video">↑</button>
@@ -402,6 +440,92 @@
         if (p <= 0) return "";
         return '<div class="watched-bar"><i style="width:' + (p * 100).toFixed(1) + '%"></i></div>';
       }
+      /* ---------- Pavza po 30 ogledanih videih (2 uri) ----------
+         Šteje se vsak video, ki doseže konec (napredek 1 po zgornjem
+         mehanizmu ogledanosti: YouTube ob koncu oz. ≥98 %, Facebook/
+         Instagram/Threads po 30 s aktivnega gledanja). Vsak video se
+         v enem krogu šteje samo enkrat (seznam counted), tudi če ga
+         Nik pogleda znova. Pri 30 se feed zaklene za 2 uri: predvajanje
+         se ustavi, pokaže se zaslon za pavzo z odštevanjem. Stanje je
+         v localStorage (na napravo, kot ogledanost), zato osvežitev
+         strani zaklepa ne ponastavi. Po 2 urah se števec ponastavi
+         na 0 in začne se nov krog 30 videov. Ta zaklep velja poleg
+         izobraževalnega zaklepa, ne namesto njega. */
+      var BREAK_KEY = "nik-break-v1";
+      var BREAK_LIMIT = 30;
+      var BREAK_MS = 2 * 60 * 60 * 1000;
+      var breakState = { counted: [], lockUntil: 0 };
+      try {
+        var savedBreak = JSON.parse(localStorage.getItem(BREAK_KEY) || "null");
+        if (savedBreak && Array.isArray(savedBreak.counted)) {
+          breakState.counted = savedBreak.counted;
+          breakState.lockUntil = Number(savedBreak.lockUntil) || 0;
+        }
+      } catch (e) {}
+      function saveBreak() {
+        try { localStorage.setItem(BREAK_KEY, JSON.stringify(breakState)); } catch (e) {}
+      }
+      function breakLocked() { return breakState.lockUntil > Date.now(); }
+      function fmtBreakLeft(ms) {
+        var s = Math.max(0, Math.ceil(ms / 1000));
+        var hh = Math.floor(s / 3600), mm = Math.floor((s % 3600) / 60), ss = s % 60;
+        return hh + ":" + (mm < 10 ? "0" : "") + mm + ":" + (ss < 10 ? "0" : "") + ss;
+      }
+      var breakTimerInt = null;
+      function showBreakOverlay() {
+        var ov = document.getElementById("breakOverlay");
+        var tm = document.getElementById("breakTimer");
+        if (!ov) return;
+        ov.hidden = false;
+        function tick() {
+          var left = breakState.lockUntil - Date.now();
+          if (left <= 0) { endBreak(); return; }
+          if (tm) tm.textContent = fmtBreakLeft(left);
+        }
+        tick();
+        if (!breakTimerInt) breakTimerInt = setInterval(tick, 1000);
+      }
+      function startBreak() {
+        breakState.lockUntil = Date.now() + BREAK_MS;
+        saveBreak();
+        /* Ustavi vse predvajanje takoj. */
+        feedEl.querySelectorAll(".slide[data-idx]").forEach(function (s) {
+          s._dwell = 0;
+          if (typeof unloadEmbed === "function") unloadEmbed(s);
+        });
+        showBreakOverlay();
+        updateCounter();
+      }
+      function endBreak() {
+        breakState = { counted: [], lockUntil: 0 };
+        saveBreak();
+        if (breakTimerInt) { clearInterval(breakTimerInt); breakTimerInt = null; }
+        var ov = document.getElementById("breakOverlay");
+        if (ov) ov.hidden = true;
+        feedEl.querySelectorAll(".slide[data-idx]").forEach(function (s) { s._dwell = 0; });
+        if (activeSlide) loadEmbed(activeSlide);
+        updateCounter();
+        var t = document.getElementById("unlockToast");
+        if (t) {
+          t.innerHTML = "Pavza je mimo! 🎉<br />Lahko gledaš naprej.";
+          t.hidden = false;
+          requestAnimationFrame(function () { t.classList.add("show"); });
+          setTimeout(function () {
+            t.classList.remove("show");
+            setTimeout(function () { t.hidden = true; }, 380);
+          }, 3400);
+        }
+      }
+      function registerWatchedToEnd(v) {
+        if (breakLocked()) return;
+        var id = watchId(v);
+        if (breakState.counted.indexOf(id) !== -1) return;
+        breakState.counted.push(id);
+        saveBreak();
+        updateCounter();
+        if (breakState.counted.length >= BREAK_LIMIT) startBreak();
+      }
+
       /* Napredek se nikoli ne zmanjša: črta kaže najdlje doseženi položaj. */
       function setProgress(slide, frac) {
         if (!slide) return;
@@ -409,6 +533,7 @@
         if (!v || typeof frac !== "number" || isNaN(frac)) return;
         frac = Math.max(0, Math.min(1, frac));
         if (frac >= 0.98) frac = 1;
+        if (frac >= 1) registerWatchedToEnd(v);
         var id = watchId(v);
         if (frac <= (watchData[id] || 0)) { paintBar(slide); return; }
         watchData[id] = frac;
@@ -425,7 +550,7 @@
            aktivnega gledanja se video označi kot pogledan v celoti. */
       var FULL_WATCH_SEC = 30;
       setInterval(function () {
-        if (!activeSlide || document.hidden) return;
+        if (!activeSlide || document.hidden || breakLocked()) return;
         var v = VIDEOS[Number(activeSlide.getAttribute("data-idx"))];
         if (!v) return;
         if (v.p === "youtube") {
@@ -489,6 +614,7 @@
         }
         var t = document.getElementById("unlockToast");
         if (t) {
+          t.innerHTML = "Odklenjeno! 🎉<br />Zdaj lahko gledaš vse videe.";
           t.hidden = false;
           requestAnimationFrame(function () { t.classList.add("show"); });
           setTimeout(function () {
@@ -798,7 +924,8 @@
           "</div>" +
           '<div class="slide-info">' +
             '<span class="badge" style="--c:' + P.color + '"><span class="dot"></span>' + P.name +
-              (v.meta ? '<span class="meta">· ' + esc(v.meta) + "</span>" : "") + "</span>" +
+              (v.meta ? '<span class="meta">· ' + esc(v.meta) + "</span>" : "") +
+              (!v.pick ? '<span class="dad-tag">💙 Od očija</span>' : "") + "</span>" +
             '<h2 class="v-title">' + esc(v.title) + "</h2>" +
             (v.author ? '<p class="v-author">@' + esc(v.author) + "</p>" : "") +
           "</div>" +
@@ -831,7 +958,8 @@
           '<div class="slide-info">' +
             '<span class="badge" style="--c:' + P.color + '"><span class="dot"></span>' + P.name +
               (v.meta ? '<span class="meta">· ' + esc(v.meta) + "</span>" : "") +
-              (v.edu ? '<span class="edu-tag">📚 Izobraževalno</span>' : "") + "</span>" +
+              (v.edu ? '<span class="edu-tag">📚 Izobraževalno</span>' : "") +
+              (!v.pick ? '<span class="dad-tag">💙 Od očija</span>' : "") + "</span>" +
             '<h2 class="v-title">' + esc(v.title) + "</h2>" +
             (v.author ? '<p class="v-author">@' + esc(v.author) + "</p>" : "") +
             pickMetaHTML(v) +
@@ -850,6 +978,8 @@
           '<a href="https://www.threads.com/saved" target="_blank" rel="noopener">Threads shranjene objave</a>.</p>' +
           "<p>Na vrhu feeda je izobraževalni del: izbrani izobraževalni videi — skupaj <strong>50 videov</strong> z značko 📚 (25 Claudovih predlogov in 25 izbranih izobraževalnih shranjenih videov). Ostali videi se odklenejo, ko so vsi izobraževalni videi pogledani do konca.</p>" +
           "<p>Seznam »Nik zanimivo« je zaseben, zato so bili YouTube videi izluščeni iz prijavljenega računa: vseh 42 vidnih videov (37 običajnih in 5 Shorts) ter vsi videi s seznama »Saved Shorts«. Shranjeni Facebook videi so bili pregledani za primernost za otroka; dodanih je bilo 40 primernih, neustrezni in nedostopni pa odstranjeni.</p>" +
+          "<p>Videi z značko <strong>💙 Od očija</strong> so tisti, ki jih je oči osebno shranil za Nika na YouTubu, Facebooku, Instagramu in Threadsu; Claudovi predlogi te značke nimajo.</p>" +
+          "<p>Po <strong>30 ogledanih videih</strong> se stran zaklene za <strong>dve uri pavze</strong> 🌿 — števec in zaklep se shranita na napravi, po pavzi se števec začne znova.</p>" +
           "<p>Videi se predvajajo prek uradnih vdelav posameznih platform. Če kateri odpove, ga odpri prek gumba »Izvirnik« oz. »Glej na YouTubu«.</p>" +
         "</div></section>";
       }
@@ -868,7 +998,7 @@
         var stage = slide.querySelector(".stage");
         if (!stage || stage.querySelector("iframe") || stage.querySelector(".th-wrap") || stage.querySelector(".yt-holder")) return;
         var v = VIDEOS[Number(slide.getAttribute("data-idx"))];
-        if (isLocked(v)) return;
+        if (isLocked(v) || breakLocked()) return;
         var hint = stage.querySelector(".play-hint");
         if (hint) hint.remove();
         if (v.p === "youtube") {
@@ -1016,7 +1146,7 @@
         var total = currentList.length;
         if (!activeSlide || !total) { c.textContent = total ? "" : ""; updateRail(); return; }
         var pos = Number(activeSlide.getAttribute("data-pos"));
-        c.textContent = (pos + 1) + " / " + total;
+        c.textContent = (pos + 1) + " / " + total + " · 🎬 " + Math.min(breakState.counted.length, BREAK_LIMIT) + "/" + BREAK_LIMIT;
         updateRail();
       }
       function updateRail() {
@@ -1232,6 +1362,18 @@
       syncTopbarVar();
       render();
       updateSoundUI();
+      /* Pavza ob nalaganju strani: če zaklep še traja, pokaži zaslon za
+         pavzo (render je prvi video že poskušal naložiti, a loadEmbed
+         med pavzo ne naloži ničesar); če je pavza že mimo, ponastavi
+         števec za nov krog. */
+      if (breakLocked()) {
+        feedEl.querySelectorAll(".slide[data-idx]").forEach(function (s) { unloadEmbed(s); });
+        showBreakOverlay();
+      } else if (breakState.lockUntil > 0 || breakState.counted.length >= BREAK_LIMIT) {
+        breakState = { counted: [], lockUntil: 0 };
+        saveBreak();
+        updateCounter();
+      }
     </script>
   </body>
 </html>
