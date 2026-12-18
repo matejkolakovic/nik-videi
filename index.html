@@ -29,7 +29,7 @@
       /* ---------- Zgornja vrstica: filtri + iskanje ---------- */
       .topbar {
         position: fixed; top: 0; left: 0; right: 0; z-index: 60;
-        padding: calc(max(env(safe-area-inset-top, 0px), 6px)) 14px 12px;
+        padding: calc(max(env(safe-area-inset-top, 0px), 6px)) 14px 8px;
         background: linear-gradient(to bottom, rgba(0,0,0,.82) 55%, rgba(0,0,0,0));
       }
       .tb-row { display: flex; align-items: center; gap: 10px; max-width: 1180px; margin: 0 auto; }
@@ -43,11 +43,23 @@
         min-height: 38px; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
         -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
       }
-      /* Filtri v ENI drsni vrstici (18. 12. 2026): zgornji pas je nižji,
-         da ostane čim več višine za video. */
-      .tb-controls { display: flex; flex-wrap: nowrap; gap: 8px; align-items: center; max-width: 1180px; margin: 8px auto 0; }
-      .chips { display: flex; flex-wrap: nowrap; gap: 7px; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; padding-bottom: 2px; }
-      .chips::-webkit-scrollbar { display: none; }
+      /* Kategorije pod gumbom »☰ Kategorije« (18. 12. 2026, Matejeva
+         odločitev): zgornji pas je ena sama tanka vrstica, da ostane
+         čim več višine za video. Meni se odpre kot plošča pod pasom
+         (absolutno, čez video) in višine pasu ne spremeni, zato
+         fitStage ob odpiranju/zapiranju ne skače. Vidne vrstice
+         filtrov NE vračaj — meni je potrjen (glej REFRESH t. 15). */
+      .cat-btn[aria-expanded="true"] { background: #fff; color: #101116; border-color: #fff; }
+      .cat-btn .cat-cur { font-weight: 800; }
+      .cat-menu {
+        position: absolute; top: 100%; left: 10px; right: 10px;
+        max-width: 560px; margin: 2px auto 0; padding: 12px;
+        background: rgba(16,17,22,.94); border: 1px solid var(--glass-line);
+        border-radius: 18px; box-shadow: 0 18px 50px rgba(0,0,0,.6);
+        -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+      }
+      .cat-menu[hidden] { display: none; }
+      .chips { display: flex; flex-wrap: wrap; gap: 7px; }
       .chip { flex: none; }
       .chip {
         border: 1px solid var(--glass-line); background: var(--glass); color: var(--ink);
@@ -58,7 +70,7 @@
       .chip .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--c, var(--muted)); }
       .chip[aria-pressed="true"] { background: #fff; color: #101116; border-color: #fff; }
       .chip .n { opacity: .6; font-weight: 500; }
-      .search { flex: 0 1 170px; min-width: 104px; }
+      .search { margin-top: 10px; }
       .search input {
         width: 100%; padding: 8px 14px; border-radius: 999px; border: 1px solid var(--glass-line);
         background: var(--glass); color: var(--ink); font-size: 14.5px; min-height: 38px; outline: none;
@@ -384,10 +396,11 @@
         <span class="tb-title">Videi za Nika <span class="play">▶</span></span>
         <span class="counter" id="counter"></span>
         <span class="tb-spacer"></span>
+        <button class="icon-btn cat-btn" id="catBtn" type="button" aria-expanded="false" aria-controls="catMenu" aria-label="Kategorije">☰ <span class="cat-cur" id="catCur">Vse</span></button>
         <button class="icon-btn sound-toggle" id="soundToggle" type="button" aria-pressed="true" aria-label="Zvok za vse videe: vklopljen">🔊 <span class="snd-label">Zvok vklopljen</span></button>
         <button class="icon-btn" id="dlAll" type="button">⬇ <span class="dl-label">Vse embed kode</span></button>
       </div>
-      <div class="tb-controls" role="group" aria-label="Filtri in iskanje">
+      <div class="cat-menu" id="catMenu" hidden role="group" aria-label="Kategorije in iskanje">
         <div class="chips" id="chips"></div>
         <div class="search"><input id="q" type="search" placeholder="Išči po naslovu ali avtorju …" aria-label="Iskanje videov" /></div>
       </div>
@@ -1427,7 +1440,27 @@
           return '<button class="chip" type="button" data-p="' + d.id + '" aria-pressed="' + (state.platform === d.id) + '" style="--c:' + d.color + '">' +
             '<span class="dot"></span>' + d.name + ' <span class="n">' + counts[d.id] + "</span></button>";
         }).join("");
+        /* Aktivna kategorija je vidna v zgornjem pasu ob ☰ gumbu. */
+        var cur = defs.filter(function (d) { return d.id === state.platform; })[0];
+        document.getElementById("catCur").textContent = cur ? cur.name : "Vse";
       }
+
+      /* Meni »☰ Kategorije« (18. 12. 2026): odpre/zapre ploščo s čipi
+         in iskanjem; izbira kategorije meni zapre. Plošča je absolutna
+         čez video, zato se višina zgornjega pasu (in fitStage) ne
+         spremeni. Zapre se tudi ob tapu zunaj menija in z Escape. */
+      var catBtn = document.getElementById("catBtn");
+      var catMenu = document.getElementById("catMenu");
+      function setCatMenu(open) {
+        catMenu.hidden = !open;
+        catBtn.setAttribute("aria-expanded", String(open));
+      }
+      catBtn.addEventListener("click", function () { setCatMenu(catMenu.hidden); });
+      document.addEventListener("pointerdown", function (e) {
+        if (catMenu.hidden) return;
+        if (e.target.closest && e.target.closest("#catMenu, #catBtn")) return;
+        setCatMenu(false);
+      });
 
       /* ---------- Plošča z embed kodo ---------- */
       var sheet = document.getElementById("sheet");
@@ -1467,6 +1500,7 @@
         var b = e.target.closest(".chip");
         if (!b) return;
         state.platform = b.getAttribute("data-p");
+        setCatMenu(false);
         renderChips(); render();
       });
       var qTimer = null;
@@ -1533,6 +1567,7 @@
       document.getElementById("navUp").addEventListener("click", function () { gotoSlide(-1); });
       document.getElementById("navDown").addEventListener("click", function () { gotoSlide(1); });
       document.addEventListener("keydown", function (e) {
+        if (e.key === "Escape" && !catMenu.hidden) { setCatMenu(false); return; }
         if (sheet.classList.contains("open")) {
           if (e.key === "Escape") closeSheet();
           return;
