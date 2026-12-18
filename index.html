@@ -115,6 +115,36 @@
         opacity: 0; transition: opacity .3s ease;
       }
       .stage .tap-flash.show { opacity: 1; transition: none; }
+      /* Prekrivna plast ob pavzi/koncu videa (18. 12. 2026): takoj ko
+         YouTube javi PAUSED ali ENDED, oder prekrije NAŠA neprozorna
+         plast (sličica + velik gumb), da Nik nikoli ne vidi YouTubovih
+         predlogov drugih videov pod njo in jih ne more tapniti.
+         Tap na plast predvajanje nadaljuje (ob koncu od začetka). */
+      .stage .cover-overlay {
+        position: absolute; inset: 0; z-index: 6; border: 0; padding: 0; margin: 0;
+        cursor: pointer; background: #000; color: #fff; overflow: hidden;
+        display: flex; align-items: center; justify-content: center;
+        -webkit-tap-highlight-color: transparent; touch-action: pan-y;
+      }
+      .stage .cover-overlay img {
+        position: absolute; inset: 0; width: 100%; height: 100%;
+        object-fit: contain; display: block; background: #000;
+      }
+      .stage .cover-veil {
+        position: absolute; inset: 0; background: rgba(0,0,0,.45);
+        display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
+      }
+      .stage .cover-btn {
+        width: 92px; height: 92px; border-radius: 50%;
+        background: rgba(10,10,14,.72); border: 2px solid rgba(255,255,255,.85);
+        display: flex; align-items: center; justify-content: center;
+        font-size: 38px; line-height: 1; padding-left: 6px;
+      }
+      .stage .cover-overlay.end .cover-btn { padding-left: 0; }
+      .stage .cover-label {
+        font-family: "Sora", sans-serif; font-weight: 800; font-size: 19px;
+        text-shadow: 0 1px 10px rgba(0,0,0,.9);
+      }
       .stage .yt-holder { position: absolute; inset: 0; background: #000; }
       .stage .yt-holder iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block; background: #000; }
       /* Nežna oznaka ogledanosti: tanka rdeča črta ob spodnjem robu videa,
@@ -394,7 +424,7 @@
       })();
       function ytSrc(key, muted, startSec) {
         var u = "https://www.youtube.com/embed/" + key +
-          "?autoplay=1&mute=" + (muted ? "1" : "0") + "&playsinline=1&rel=0&modestbranding=1&enablejsapi=1";
+          "?autoplay=1&mute=" + (muted ? "1" : "0") + "&playsinline=1&rel=0&modestbranding=1&iv_load_policy=3&fs=1&disablekb=1&enablejsapi=1";
         if (startSec && startSec > 0) u += "&start=" + Math.floor(startSec);
         if (PAGE_ORIGIN) {
           u += "&origin=" + encodeURIComponent(PAGE_ORIGIN) +
@@ -727,9 +757,13 @@
         try { d = JSON.parse(e.data); } catch (err) { return; }
         if (!d || !d.id) return;
         if (d.event === "onStateChange") {
-          /* Konec videa pri rezervni vdelavi: pogledano v celoti. */
+          /* Rezervna vdelava: enaka blokada predlogov kot pri API-ju —
+             pavza/konec takoj prekrijemo, predvajanje plast skrije. */
           feedEl.querySelectorAll(".slide[data-idx]").forEach(function (s) {
-            if (s._fbId === d.id && d.info === 0) setProgress(s, 1);
+            if (s._fbId !== d.id) return;
+            if (d.info === 1) { s._hasPlayed = true; s.setAttribute("data-playing", "1"); hideCover(s); }
+            else if (d.info === 2) { s.setAttribute("data-playing", "0"); showCover(s, "pause"); }
+            else if (d.info === 0) { s.setAttribute("data-playing", "0"); setProgress(s, 1); showCover(s, "end"); }
           });
           return;
         }
@@ -779,6 +813,7 @@
         f.setAttribute("referrerpolicy", "strict-origin-when-cross-origin");
         f.addEventListener("load", function () { subscribeFallback(slide); });
         holder.appendChild(f);
+        hideCover(slide);
         slide.setAttribute("data-playing", "1");
       }
       var verifyTimer = null;
@@ -1019,6 +1054,72 @@
         sh.tabIndex = -1;
         stage.appendChild(sh);
       }
+      /* ---------- Blokada predlogov ob pavzi in koncu videa ----------
+         Matej, 18. 12. 2026: ob pavzi ali koncu posnetka se ne smejo
+         prikazati drugi posnetki/predlogi, ki vodijo na YouTube ali
+         drugo omrežje. YouTube parametra rel=0 in iv_load_policy=3
+         predlogov sama ne odstranita (rel=0 pokaže videe istega kanala),
+         zato ob stanju PAUSED/ENDED oder TAKOJ prekrijemo z našo
+         neprozorno plastjo (sličica + velik gumb ▶ oz. ↻ Še enkrat) —
+         predlogi pod njo niso vidni in niso tapljivi. Tap na plast
+         predvajanje nadaljuje znotraj strani; ob koncu gre od začetka,
+         brez samodejnega prehoda na predlagani video. Če je v
+         celozaslonskem načinu sam iframe (gumb ⛶ v predvajalniku),
+         celozaslonski način ob pavzi/koncu zapustimo, da plast sploh
+         lahko prekrije predvajalnik; oder v celozaslonskem načinu
+         (naš gumb ⛶ Cel zaslon) plast vsebuje in ostane. */
+      function hideCover(slide) {
+        var stage = slide.querySelector(".stage");
+        var cov = stage ? stage.querySelector(".cover-overlay") : null;
+        if (cov) cov.remove();
+        slide._coverMode = null;
+      }
+      function showCover(slide, mode) {
+        if (breakLocked()) return;
+        if (mode === "pause" && !slide._hasPlayed) return;
+        var stage = slide.querySelector(".stage");
+        if (!stage) return;
+        var v = VIDEOS[Number(slide.getAttribute("data-idx"))];
+        if (!v) return;
+        /* Celozaslonski iframe bi plast skril — zapusti ga, da se
+           predlogi ob pavzi/koncu ne morejo pokazati. */
+        try {
+          var fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+          if (fsEl && fsEl !== stage && stage.contains(fsEl)) {
+            if (document.exitFullscreen) document.exitFullscreen();
+            else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+          }
+        } catch (e) {}
+        hideCover(slide);
+        slide._coverMode = mode;
+        var cov = document.createElement("button");
+        cov.type = "button";
+        cov.className = "cover-overlay" + (mode === "end" ? " end" : "");
+        cov.setAttribute("aria-label", (mode === "end" ? "Še enkrat predvajaj: " : "Nadaljuj predvajanje: ") + v.title);
+        cov.innerHTML =
+          (v.thumb ? '<img src="' + v.thumb + '" alt="" />' : "") +
+          '<span class="cover-veil">' +
+            '<span class="cover-btn">' + (mode === "end" ? "↻" : "▶") + "</span>" +
+            '<span class="cover-label">' + (mode === "end" ? "Še enkrat ↻ 💙" : "Naprej ▶ 💙") + "</span>" +
+          "</span>";
+        stage.appendChild(cov);
+      }
+      function resumeFromCover(slide) {
+        var mode = slide._coverMode;
+        hideCover(slide);
+        slide.setAttribute("data-playing", "1");
+        if (slide._ytPlayer) {
+          try {
+            if (mode === "end") slide._ytPlayer.seekTo(0, true);
+            slide._ytPlayer.playVideo();
+          } catch (e) {}
+        } else {
+          var fr = slide.querySelector(".stage iframe");
+          if (mode === "end") ytCommand(fr, "seekTo", [0, true]);
+          ytCommand(fr, "playVideo");
+        }
+        applySoundToSlide(slide);
+      }
       function loadEmbed(slide) {
         var stage = slide.querySelector(".stage");
         if (!stage || stage.querySelector("iframe") || stage.querySelector(".th-wrap") || stage.querySelector(".yt-holder")) return;
@@ -1043,7 +1144,8 @@
             if (!holder.isConnected || slide._ytPlayer || !document.getElementById(ph.id)) return;
             var vars = {
               autoplay: 1, mute: effectiveMuted() ? 1 : 0, playsinline: 1,
-              rel: 0, modestbranding: 1, enablejsapi: 1
+              rel: 0, modestbranding: 1, iv_load_policy: 3, fs: 1,
+              disablekb: 1, enablejsapi: 1
             };
             if (PAGE_ORIGIN) { vars.origin = PAGE_ORIGIN; vars.widget_referrer = PAGE_ORIGIN; }
             try {
@@ -1058,9 +1160,9 @@
                     if (slide === activeSlide) scheduleVerify(false);
                   },
                   onStateChange: function (e) {
-                    if (e.data === 1) { slide.setAttribute("data-playing", "1"); hidePoster(stage); }
-                    else if (e.data === 2) slide.setAttribute("data-playing", "0");
-                    else if (e.data === 0) { slide.setAttribute("data-playing", "0"); setProgress(slide, 1); }
+                    if (e.data === 1) { slide._hasPlayed = true; slide.setAttribute("data-playing", "1"); hidePoster(stage); hideCover(slide); }
+                    else if (e.data === 2) { slide.setAttribute("data-playing", "0"); showCover(slide, "pause"); }
+                    else if (e.data === 0) { slide.setAttribute("data-playing", "0"); setProgress(slide, 1); showCover(slide, "end"); }
                   },
                   /* Če API predvajalnik javi napako (npr. 153/101/150),
                      ga odstranimo in nadaljujemo z navadnim iframe
@@ -1111,7 +1213,16 @@
         } else {
           addHeaderShield(stage);
           var src = v.src;
-          if (v.p === "facebook" && src.indexOf("autoplay") === -1) src += "&autoplay=1";
+          if (v.p === "facebook") {
+            /* Facebook vdelava nima parametra za izklop predlogov ob
+               pavzi/koncu in ne ponuja API-ja za stanje predvajanja,
+               zato vsaj: brez besedila objave, samodejno predvajanje
+               in cel zaslon dovoljen. Predlogov znotraj vdelave ni
+               mogoče odstraniti (cross-origin) — glej REFRESH.md t. 13. */
+            if (src.indexOf("autoplay") === -1) src += "&autoplay=1";
+            if (src.indexOf("show_text") === -1) src += "&show_text=false";
+            if (src.indexOf("allowfullscreen") === -1) src += "&allowfullscreen=true";
+          }
           var f2 = document.createElement("iframe");
           f2.src = src;
           f2.title = v.title;
@@ -1142,6 +1253,8 @@
         if (sh2) sh2.remove();
         var fl2 = stage.querySelector(".tap-flash");
         if (fl2) fl2.remove();
+        hideCover(slide);
+        slide._hasPlayed = false;
         slide.removeAttribute("data-playing");
         var oldPoster = stage.querySelector(".poster, .poster-fallback");
         if (oldPoster) oldPoster.remove();
@@ -1297,6 +1410,7 @@
         var slide = e.target.closest(".slide");
         if (!slide || slide.getAttribute("data-idx") == null) return;
         var v = VIDEOS[Number(slide.getAttribute("data-idx"))];
+        if (e.target.closest(".cover-overlay")) { resumeFromCover(slide); return; }
         if (e.target.closest(".fs-btn")) {
           /* Cel zaslon takoj ob tapu: najprej naloži vdelavo (če še ni),
              nato oder v celozaslonski način. Vdelave imajo allowfullscreen,
