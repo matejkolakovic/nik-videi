@@ -29,7 +29,7 @@
       /* ---------- Zgornja vrstica: filtri + iskanje ---------- */
       .topbar {
         position: fixed; top: 0; left: 0; right: 0; z-index: 60;
-        padding: calc(max(env(safe-area-inset-top, 0px), 8px)) 14px 18px;
+        padding: calc(max(env(safe-area-inset-top, 0px), 6px)) 14px 12px;
         background: linear-gradient(to bottom, rgba(0,0,0,.82) 55%, rgba(0,0,0,0));
       }
       .tb-row { display: flex; align-items: center; gap: 10px; max-width: 1180px; margin: 0 auto; }
@@ -43,8 +43,12 @@
         min-height: 38px; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
         -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
       }
-      .tb-controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; max-width: 1180px; margin: 10px auto 0; }
-      .chips { display: flex; flex-wrap: wrap; gap: 7px; }
+      /* Filtri v ENI drsni vrstici (18. 12. 2026): zgornji pas je nižji,
+         da ostane čim več višine za video. */
+      .tb-controls { display: flex; flex-wrap: nowrap; gap: 8px; align-items: center; max-width: 1180px; margin: 8px auto 0; }
+      .chips { display: flex; flex-wrap: nowrap; gap: 7px; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; padding-bottom: 2px; }
+      .chips::-webkit-scrollbar { display: none; }
+      .chip { flex: none; }
       .chip {
         border: 1px solid var(--glass-line); background: var(--glass); color: var(--ink);
         border-radius: 999px; padding: 7px 13px; font-size: 13.5px; font-weight: 600; cursor: pointer;
@@ -54,7 +58,7 @@
       .chip .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--c, var(--muted)); }
       .chip[aria-pressed="true"] { background: #fff; color: #101116; border-color: #fff; }
       .chip .n { opacity: .6; font-weight: 500; }
-      .search { flex: 1 1 150px; min-width: 130px; }
+      .search { flex: 0 1 170px; min-width: 104px; }
       .search input {
         width: 100%; padding: 8px 14px; border-radius: 999px; border: 1px solid var(--glass-line);
         background: var(--glass); color: var(--ink); font-size: 14.5px; min-height: 38px; outline: none;
@@ -72,7 +76,7 @@
       .slide {
         position: relative; height: 100vh; height: 100dvh;
         scroll-snap-align: start; scroll-snap-stop: always;
-        display: flex; flex-direction: column; align-items: center; justify-content: center;
+        display: flex; flex-direction: column; align-items: center; justify-content: flex-start;
         padding-top: var(--tb); background: #000; overflow: hidden;
       }
       /* Celozaslonski oder: predvajalnik zapolni ves zaslon (inline
@@ -80,8 +84,49 @@
       .stage:fullscreen, .stage:-webkit-full-screen {
         width: 100% !important; height: 100% !important; background: #000;
       }
-      .stage { position: relative; flex: none; background: #000; }
+      .stage { position: relative; flex: none; background: #000; overflow: hidden; }
       .stage iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block; background: #000; }
+      /* Brez belih okvirjev + video čim večji takoj (18. 12. 2026):
+         oder zapolni ves prostor med zgornjim pasom in besedilom pod
+         videom (fitStage), ozadje je črno. Video pravokotnik znotraj
+         odra (--vx/--vy/--vw/--vh, --ar = razmerje videa) je največji
+         možni brez rezanja vsebine videa. Vdelava živi v .crop-wrap
+         natanko na video pravokotniku z overflow:hidden — bela glava
+         in noga kartice (Instagram/Threads) sta potisnjeni ven iz
+         vidnega polja in odrezani, viden je samo video. */
+      .stage .crop-wrap {
+        position: absolute; left: var(--vx, 0px); top: var(--vy, 0px);
+        width: var(--vw, 100%); height: var(--vh, 100%);
+        overflow: hidden; background: #000;
+      }
+      /* Instagram: glava kartice (~54 px, bela) zgoraj in noga
+         (dejanja/povezava, bela) spodaj — iframe je višji za oboje
+         in zamaknjen navzgor za glavo, da medij zapolni wrap,
+         glava in noga pa sta odrezani zunaj njega. */
+      .stage .crop-wrap.ig iframe { top: -56px; height: calc(100% + 124px); }
+      /* Threads: kartica ima belo glavo + besedilo nad medijem in
+         nogo pod njim; višina besedila se spreminja, zato medija ni
+         mogoče odrezati natanko — iframe zamaknemo navzgor čez
+         glavo/besedilo, noga je odrezana spodaj (glej REFRESH t. 14). */
+      .stage .th-wrap { background: #000; }
+      .stage .th-wrap blockquote { margin: 0; background: #000; color: var(--muted); }
+      .stage .th-wrap iframe { transform: translateY(-104px); }
+      /* Celozaslonski oder: video pravokotnik se preračuna iz razmerja. */
+      .stage:fullscreen .crop-wrap, .stage:-webkit-full-screen .crop-wrap {
+        left: 50%; top: 50%; transform: translate(-50%, -50%);
+        width: min(100vw, calc(100vh * var(--ar, 1.7778)));
+        height: min(100vh, calc(100vw / var(--ar, 1.7778)));
+      }
+      .stage:fullscreen .tap-shield, .stage:-webkit-full-screen .tap-shield {
+        left: 50%; transform: translateX(-50%);
+        width: min(100vw, calc(100vh * var(--ar, 1.7778)));
+        top: calc((100vh - min(100vh, calc(100vw / var(--ar, 1.7778)))) / 2);
+      }
+      .stage:fullscreen .watched-bar, .stage:-webkit-full-screen .watched-bar {
+        left: 50%; transform: translateX(-50%);
+        width: min(100vw, calc(100vh * var(--ar, 1.7778)));
+        bottom: calc((100vh - min(100vh, calc(100vw / var(--ar, 1.7778)))) / 2);
+      }
       .stage .poster { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; display: block; background: #000; }
       .stage .poster-fallback {
         position: absolute; inset: 0; background: #14161c; display: flex; align-items: flex-end; padding: 18px 16px;
@@ -94,7 +139,6 @@
         display: flex; align-items: center; justify-content: center; padding-left: 5px;
         -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px);
       }
-      .stage .th-wrap { position: absolute; inset: 0; overflow-y: auto; background: #fff; }
       /* Prozorna plast samo čez zgornji pas YouTube predvajalnika (naslov videa,
          avatar kanala, gumba za deljenje) — tape tam prestreže, da ne odprejo
          zunanje aplikacije. Preostali del predvajalnika (sredina in spodnja
@@ -102,7 +146,8 @@
          prost, da gumbi na predvajalniku res delujejo in predvajalnik prejme
          uporabnikovo gesto, brez katere mobilni brskalniki zavračajo vklop zvoka. */
       .stage .tap-shield {
-        position: absolute; top: 0; left: 0; right: 0; height: 66px;
+        position: absolute; top: var(--vy, 0px); left: var(--vx, 0px);
+        width: var(--vw, 100%); height: 66px;
         z-index: 2; cursor: pointer; touch-action: pan-y;
         background: transparent; border: 0; padding: 0; margin: 0;
         -webkit-tap-highlight-color: transparent;
@@ -145,13 +190,14 @@
         font-family: "Sora", sans-serif; font-weight: 800; font-size: 19px;
         text-shadow: 0 1px 10px rgba(0,0,0,.9);
       }
-      .stage .yt-holder { position: absolute; inset: 0; background: #000; }
+      .stage .yt-holder { background: #000; }
       .stage .yt-holder iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block; background: #000; }
       /* Nežna oznaka ogledanosti: tanka rdeča črta ob spodnjem robu videa,
          kot na YouTubu — širina črte kaže delež že pogledanega videa;
          v celoti pogledan video ima polno rdečo črto čez celo širino. */
       .stage .watched-bar {
-        position: absolute; left: 0; right: 0; bottom: 0; height: 3px; z-index: 4;
+        position: absolute; left: var(--vx, 0px); width: var(--vw, 100%);
+        top: calc(var(--vy, 0px) + var(--vh, 100%) - 3px); height: 3px; z-index: 4;
         background: rgba(255,255,255,.22); pointer-events: none;
       }
       .stage .watched-bar i { display: block; height: 100%; background: #ff0033; transition: width .4s linear; }
@@ -164,7 +210,7 @@
          tega bloka odšteje od razpoložljive višine za video. */
       .slide-info {
         position: relative; z-index: 5; flex: none; width: 100%; max-width: 900px;
-        padding: 10px 16px calc(max(env(safe-area-inset-bottom, 0px), 12px));
+        padding: 7px 16px calc(max(env(safe-area-inset-bottom, 0px), 9px));
         background: #000;
       }
       .badge {
@@ -174,16 +220,16 @@
       .badge .dot { width: 9px; height: 9px; border-radius: 3px; background: var(--c); }
       .badge .meta { text-transform: none; letter-spacing: 0; color: var(--muted); font-weight: 500; }
       .v-title {
-        font-family: "Sora", sans-serif; font-weight: 700; font-size: clamp(16px, 2.6vw, 21px);
-        line-height: 1.32; margin: 7px 0 3px; max-width: 760px; overflow-wrap: anywhere;
+        font-family: "Sora", sans-serif; font-weight: 700; font-size: clamp(15px, 2.4vw, 19px);
+        line-height: 1.28; margin: 5px 0 2px; max-width: 760px; overflow-wrap: anywhere;
         display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
       }
       .v-author { color: var(--muted); font-size: 14px; margin: 0; }
-      .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+      .actions { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 8px; }
       .btn {
         border: 1px solid var(--glass-line); background: var(--glass); color: var(--ink);
-        border-radius: 999px; padding: 9px 16px; font-size: 14px; font-weight: 700; cursor: pointer;
-        text-decoration: none; display: inline-flex; align-items: center; gap: 7px; min-height: 42px;
+        border-radius: 999px; padding: 7px 14px; font-size: 13.5px; font-weight: 700; cursor: pointer;
+        text-decoration: none; display: inline-flex; align-items: center; gap: 7px; min-height: 38px;
         -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
       }
       .btn.yt { background: #ff0033; border-color: #ff0033; color: #fff; }
@@ -222,8 +268,8 @@
       .stage .poster.gone { opacity: 0; pointer-events: none; }
       .v-meta2 { color: var(--ink); font-size: 13.5px; font-weight: 600; margin: 5px 0 0; }
       .v-why {
-        margin-top: 10px; max-width: 640px; background: var(--glass); border: 1px solid var(--glass-line);
-        border-radius: 12px; padding: 9px 13px; font-size: 14px; line-height: 1.5;
+        margin-top: 7px; max-width: 640px; background: var(--glass); border: 1px solid var(--glass-line);
+        border-radius: 12px; padding: 7px 11px; font-size: 13px; line-height: 1.45;
         -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
       }
       .v-why strong { color: #ffd166; }
@@ -796,7 +842,7 @@
         var holder = stage.querySelector(".yt-holder");
         if (!holder) {
           holder = document.createElement("div");
-          holder.className = "yt-holder";
+          holder.className = "yt-holder crop-wrap";
           stage.insertBefore(holder, stage.firstChild);
         }
         holder.innerHTML = "";
@@ -907,24 +953,35 @@
         document.documentElement.style.setProperty("--tb", topbar.offsetHeight + "px");
       }
 
-      /* Video se vedno prilega v celoti: pokončni od vrha do dna, ležeči od leve do desne — nikoli odrezan. */
+      /* Oder zapolni VES prostor med zgornjim pasom in besedilom pod
+         videom, video pa je znotraj njega največji možni brez rezanja
+         vsebine (18. 12. 2026 — brez belih okvirjev, video čim večji
+         takoj, brez klika na cel zaslon). Video pravokotnik zapišemo
+         v CSS spremenljivke odra (--vx/--vy/--vw/--vh/--ar); .crop-wrap,
+         tap-shield in črta ogledanosti mu sledijo, bela glava/noga
+         vdelave (Instagram/Threads) pa je odrezana zunaj wrapa.
+         Besedilo je pod videom in ga nikoli ne prekriva: njegovo
+         višino odštejemo, da oder + besedilo skupaj sedeta na zaslon. */
       function fitStage(slide) {
         var stage = slide.querySelector(".stage");
         if (!stage) return;
         var v = VIDEOS[Number(slide.getAttribute("data-idx"))];
         var W = slide.clientWidth;
-        /* Besedilo je pod videom in ga nikoli ne prekriva: njegovo
-           višino odštejemo, da oder + besedilo skupaj sedeta na zaslon. */
         var info = slide.querySelector(".slide-info");
         var infoH = info ? info.offsetHeight : 0;
-        var H = slide.clientHeight - topbar.offsetHeight - infoH - 6;
+        var H = slide.clientHeight - topbar.offsetHeight - infoH;
         if (W <= 0 || H <= 0) return;
         var ar = aspectOf(v);
         var w = Math.min(W, H * ar);
         var h = w / ar;
         if (h > H) { h = H; w = h * ar; }
-        stage.style.width = Math.floor(w) + "px";
-        stage.style.height = Math.floor(h) + "px";
+        stage.style.width = Math.floor(W) + "px";
+        stage.style.height = Math.floor(H) + "px";
+        stage.style.setProperty("--ar", String(ar));
+        stage.style.setProperty("--vw", Math.floor(w) + "px");
+        stage.style.setProperty("--vh", Math.floor(h) + "px");
+        stage.style.setProperty("--vx", Math.floor((W - w) / 2) + "px");
+        stage.style.setProperty("--vy", Math.floor((H - h) / 2) + "px");
       }
       function fitAll() {
         syncTopbarVar();
@@ -995,6 +1052,13 @@
              napis na gumbu to pove pošteno: zvok se vklopi z gumbom v
              predvajalniku videa; globalni izklop pa velja tudi zanje. */
           actions += '<button class="btn sound-btn ext" type="button" title="Zvok pri tem videu vklopiš z gumbom v predvajalniku; izklop z generalnim gumbom velja tudi zanj.">' + (soundOn ? "🔊 Zvok: v predvajalniku" : "🔇 Zvok izklopljen") + "</button>";
+        }
+        if (v.p !== "youtube") {
+          /* Facebook/Instagram/Threads ne javijo pavze/konca, zato
+             predlogov drugih videov ni mogoče skriti samodejno kot pri
+             YouTubu — gumb ročno položi isto neprozorno plast čez
+             predvajalnik (uskladitev z artifact različico). */
+          actions += '<button class="btn hide-btn" type="button">🙈 Skrij druge videe</button>';
         }
         actions += '<button class="btn code-btn" type="button">Embed koda</button>';
         return '<section class="slide" data-idx="' + idx + '" data-pos="' + pos + '" aria-label="' + esc(v.title) + '">' +
@@ -1095,18 +1159,20 @@
         var cov = document.createElement("button");
         cov.type = "button";
         cov.className = "cover-overlay" + (mode === "end" ? " end" : "");
-        cov.setAttribute("aria-label", (mode === "end" ? "Še enkrat predvajaj: " : "Nadaljuj predvajanje: ") + v.title);
+        cov.setAttribute("aria-label", (mode === "end" ? "Še enkrat predvajaj: " : mode === "manual" ? "Pokaži video znova: " : "Nadaljuj predvajanje: ") + v.title);
         cov.innerHTML =
           (v.thumb ? '<img src="' + v.thumb + '" alt="" />' : "") +
           '<span class="cover-veil">' +
-            '<span class="cover-btn">' + (mode === "end" ? "↻" : "▶") + "</span>" +
-            '<span class="cover-label">' + (mode === "end" ? "Še enkrat ↻ 💙" : "Naprej ▶ 💙") + "</span>" +
+            '<span class="cover-btn">' + (mode === "end" ? "↻" : mode === "manual" ? "🙈" : "▶") + "</span>" +
+            '<span class="cover-label">' + (mode === "end" ? "Še enkrat ↻ 💙" : mode === "manual" ? "Drugi videi so skriti 🙈" : "Naprej ▶ 💙") + "</span>" +
           "</span>";
         stage.appendChild(cov);
       }
       function resumeFromCover(slide) {
         var mode = slide._coverMode;
         hideCover(slide);
+        var v = VIDEOS[Number(slide.getAttribute("data-idx"))];
+        if (!v || v.p !== "youtube") return; /* FB/IG/Threads: samo odkrij predvajalnik */
         slide.setAttribute("data-playing", "1");
         if (slide._ytPlayer) {
           try {
@@ -1122,14 +1188,14 @@
       }
       function loadEmbed(slide) {
         var stage = slide.querySelector(".stage");
-        if (!stage || stage.querySelector("iframe") || stage.querySelector(".th-wrap") || stage.querySelector(".yt-holder")) return;
+        if (!stage || stage.querySelector("iframe") || stage.querySelector(".crop-wrap")) return;
         var v = VIDEOS[Number(slide.getAttribute("data-idx"))];
         if (isLocked(v) || breakLocked()) return;
         var hint = stage.querySelector(".play-hint");
         if (hint) hint.remove();
         if (v.p === "youtube") {
           var holder = document.createElement("div");
-          holder.className = "yt-holder";
+          holder.className = "yt-holder crop-wrap";
           var ph = document.createElement("div");
           ph.id = "ytp-" + (++window.__ytSeq || (window.__ytSeq = 1));
           holder.appendChild(ph);
@@ -1201,7 +1267,7 @@
         } else if (v.p === "threads") {
           addHeaderShield(stage);
           var wrap = document.createElement("div");
-          wrap.className = "th-wrap";
+          wrap.className = "th-wrap crop-wrap";
           wrap.innerHTML = '<blockquote class="text-post-media" data-text-post-permalink="' + esc(v.url) + '" data-text-post-version="0"><span>Video se nalaga …</span></blockquote>';
           stage.appendChild(wrap);
           setTimeout(function () { hidePoster(stage); }, 1800);
@@ -1230,7 +1296,13 @@
           f2.setAttribute("allowfullscreen", "");
           f2.setAttribute("referrerpolicy", "strict-origin-when-cross-origin");
           f2.addEventListener("load", function () { hidePoster(stage); });
-          stage.appendChild(f2);
+          /* Crop-wrap na video pravokotniku odreže belo glavo/nogo
+             kartice (Instagram); Facebook predvajalnik zapolni wrap
+             in njegovi spodnji gumbi ostanejo vidni. */
+          var cwrap = document.createElement("div");
+          cwrap.className = "crop-wrap " + (v.p === "instagram" ? "ig" : "fb");
+          cwrap.appendChild(f2);
+          stage.appendChild(cwrap);
         }
       }
       function unloadEmbed(slide) {
@@ -1246,7 +1318,7 @@
         slide._rebuiltUnmuted = false;
         var holder = stage.querySelector(".yt-holder");
         if (holder) holder.remove();
-        var emb = stage.querySelector("iframe") || stage.querySelector(".th-wrap");
+        var emb = stage.querySelector(".crop-wrap");
         if (!emb && !holder) return;
         if (emb) emb.remove();
         var sh2 = stage.querySelector(".tap-shield");
@@ -1431,6 +1503,7 @@
           }
           return;
         }
+        if (e.target.closest(".hide-btn")) { showCover(slide, "manual"); return; }
         if (e.target.closest(".code-btn")) { openSheet(v); return; }
         if (e.target.closest(".sound-btn")) {
           setSound(!soundOn);
